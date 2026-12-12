@@ -1,0 +1,13 @@
+pandas>=2.2
+sqlalchemy>=2.0
+pytest>=8.0
+fastapi>=0.115     # the API (milestone 4) and the Ask page
+uvicorn>=0.30
+httpx>=0.27        # FastAPI's test client
+anthropic>=2.0     # Ask the data
+numpy>=1.26
+xgboost>=2.0       # milestone 5: the pitch-outcome model
+scikit-learn>=1.4  # grouped cross-validation
+matplotlib>=3.8    # calibration plots
+# Added in later milestones:
+# pybaseball              (milestone 6: MLB Statcast)

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask the Data</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1f23; --muted:#6b7078; --line:#e3e4e1;
+          --accent:#1f5f8b; --bad:#a33; --code:#f0f1ee; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181b; --card:#1f2226; --ink:#e8e9ea; --muted:#9aa0a6; --line:#33373c;
+            --accent:#6fb0e0; --bad:#e07a7a; --code:#2a2e33; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 28px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  form { display:flex; gap:8px; }
+  input { flex:1; min-width:0; padding:11px 12px; font:inherit; color:var(--ink); background:var(--card);
+          border:1px solid var(--line); border-radius:8px; }
+  button { padding:0 18px; font:inherit; font-weight:600; color:#fff; background:var(--accent);
+           border:0; border-radius:8px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0 22px; }
+  .chip { font-size:13px; padding:4px 10px; border:1px solid var(--line); border-radius:999px;
+          background:var(--card); color:var(--muted); cursor:pointer; }
+  .chip:hover { color:var(--ink); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .note { margin:0 0 10px; }
+  .meta { color:var(--muted); font-size:13px; }
+  .err { color:var(--bad); font-weight:600; }
+  details summary { cursor:pointer; color:var(--muted); font-size:13px; margin-top:8px; }
+  pre { background:var(--code); padding:10px 12px; border-radius:6px; overflow:auto; font-size:13px; margin:8px 0 0; }
+  .tablewrap { overflow:auto; max-height:65vh; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; font-variant-numeric: tabular-nums; }
+  th, td { padding:6px 10px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { position:sticky; top:0; background:var(--card); font-weight:600; cursor:pointer; }
+  td.num { text-align:right; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ask the data</h1>
+  <p class="sub">Ask a question in plain English. Claude writes read-only SQL against the TrackMan database. It runs with a 5-second limit and a 500-row cap, and you see both the SQL and the result.</p>
+  <form id="f">
+    <input id="q" autocomplete="off" maxlength="500" placeholder="e.g. Lefty relievers in the SEC with 95+ velo and a 35% whiff slider">
+    <button id="go">Ask</button>
+  </form>
+  <div class="chips" id="chips"></div>
+  <div id="out"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+fetch("/ask/examples").then(r => r.json()).then(list => {
+  $("#chips").innerHTML = list.slice(0, 6).map(q => `<span class="chip">${esc(q)}</span>`).join("");
+  document.querySelectorAll(".chip").forEach(c => c.onclick = () => { $("#q").value = c.textContent; $("#f").requestSubmit(); });
+}).catch(() => {});
+
+function table(cols, rows) {
+  if (!rows.length) return "<p class='meta'>No rows matched.</p>";
+  const num = cols.map((_, i) => rows.every(r => r[i] === null || typeof r[i] === "number"));
+  const head = cols.map((c, i) => `<th data-i="${i}">${esc(c)}</th>`).join("");
+  const body = rows.map(r => "<tr>" + r.map((v, i) => `<td class="${num[i] ? "num" : ""}">${esc(v)}</td>`).join("") + "</tr>").join("");
+  return `<div class="tablewrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+let last = null, sortCol = null, sortDir = 1;
+function render(d) {
+  last = d;
+  const meta = [`${d.row_count} row${d.row_count === 1 ? "" : "s"}${d.truncated ? " (capped at 500)" : ""}`,
+                d.elapsed_ms != null ? `${d.elapsed_ms} ms` : null,
+                `cost $${(d.cost_usd ?? 0).toFixed(4)}`, d.attempts > 1 ? "fixed its SQL on the second try" : null]
+               .filter(Boolean).join(" · ");
+  $("#out").innerHTML = `<div class="card">
+      ${d.note ? `<p class="note">${esc(d.note)}</p>` : ""}
+      ${d.error ? `<p class="err">${esc(d.error)}</p>` : ""}
+      <div class="meta">${meta}</div>
+      ${d.sql ? `<details open><summary>SQL</summary><pre>${esc(d.sql)}</pre></details>` : ""}
+    </div>
+    ${d.error ? "" : `<div class="card">${table(d.columns, d.rows)}</div>`}`;
+  document.querySelectorAll("th").forEach(th => th.onclick = () => {
+    const i = +th.dataset.i;
+    sortDir = sortCol === i ? -sortDir : -1;   // first click: biggest first
+    sortCol = i;
+    last.rows.sort((a, b) => (a[i] === b[i] ? 0 : a[i] === null ? 1 : b[i] === null ? -1 : a[i] > b[i] ? sortDir : -sortDir));
+    render(last);
+  });
+}
+
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  const question = $("#q").value.trim();
+  if (!question) return;
+  $("#go").disabled = true; $("#go").textContent = "Thinking…";
+  sortCol = null;
+  try {
+    const r = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    render(d);
+  } catch (err) {
+    $("#out").innerHTML = `<div class="card"><p class="err">${esc(err.message)}</p></div>`;
+  } finally { $("#go").disabled = false; $("#go").textContent = "Ask"; }
+};
+</script>
+</body>
+</html>

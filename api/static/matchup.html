@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Matchup Simulator</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --ink:#1d1f23; --muted:#6b7078; --line:#e3e4e1;
+          --accent:#1f5f8b; --bad:#a33; --hot:#b5562b; --cool:#1f5f8b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181b; --card:#1f2226; --ink:#e8e9ea; --muted:#9aa0a6; --line:#33373c;
+            --accent:#6fb0e0; --bad:#e07a7a; --hot:#e0916a; --cool:#6fb0e0; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:1100px; margin:0 auto; padding:28px 16px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  form { display:flex; flex-wrap:wrap; gap:8px; align-items:end; margin-bottom:18px; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:4px; flex:1; min-width:200px; }
+  input, select { padding:10px 11px; font:inherit; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  button { padding:10px 18px; font:inherit; font-weight:600; color:#fff; background:var(--accent); border:0; border-radius:8px; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:wait; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px; }
+  .kpis { display:flex; flex-wrap:wrap; gap:28px; }
+  .kpi b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--muted); font-size:12px; }
+  .tablewrap { overflow:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13.5px; font-variant-numeric:tabular-nums; }
+  th, td { padding:7px 10px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th:first-child, td:first-child, td.l, th.l { text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:12px; }
+  .threat { display:inline-block; min-width:22px; padding:1px 6px; border-radius:6px; font-weight:700; text-align:center; color:#fff; }
+  .meta { color:var(--muted); font-size:13px; }
+  .err { color:var(--bad); font-weight:600; }
+  #hits { position:relative; }
+  #hitlist { position:absolute; z-index:5; left:0; right:0; top:100%; background:var(--card); border:1px solid var(--line); border-radius:8px; max-height:240px; overflow:auto; display:none; }
+  #hitlist div { padding:7px 10px; cursor:pointer; font-size:14px; color:var(--ink); }
+  #hitlist div:hover { background:var(--bg); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Matchup simulator</h1>
+  <p class="sub">Pick a pitcher and an opponent. Each hitter gets 10,000 simulated plate appearances, pitch by pitch, using the pitcher's real mix by count, the pitch-outcome model, and the hitter's swing, whiff and contact tendencies.</p>
+  <form id="f">
+    <label id="hits">Pitcher
+      <input id="pq" autocomplete="off" placeholder="Type a name">
+      <div id="hitlist"></div>
+    </label>
+    <label>Opponent
+      <select id="team"></select>
+    </label>
+    <button id="go">Simulate</button>
+  </form>
+  <div id="out"></div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+let pitcherId = null;
+
+fetch("/teams").then(r => r.json()).then(ts => {
+  $("#team").innerHTML = ts.map(t => `<option value="${esc(t.team)}">${esc(t.team)}${t.conference ? " (" + esc(t.conference) + ")" : ""}</option>`).join("");
+});
+
+let timer;
+$("#pq").oninput = () => {
+  pitcherId = null; clearTimeout(timer);
+  const q = $("#pq").value.trim();
+  if (q.length < 2) { $("#hitlist").style.display = "none"; return; }
+  timer = setTimeout(async () => {
+    const list = (await (await fetch("/players/search?q=" + encodeURIComponent(q))).json()).filter(p => p.pitched_for);
+    $("#hitlist").innerHTML = list.map(p => `<div data-id="${esc(p.player_id)}">${esc(p.name)} · ${esc(p.pitched_for)}</div>`).join("") || "<div>No pitchers found</div>";
+    $("#hitlist").style.display = "block";
+    document.querySelectorAll("#hitlist div[data-id]").forEach(d => d.onclick = () => {
+      pitcherId = d.dataset.id; $("#pq").value = d.textContent; $("#hitlist").style.display = "none";
+    });
+  }, 200);
+};
+
+// threat color: 1 = most dangerous hitter
+const heat = (rank, n) => `color-mix(in srgb, var(--hot) ${Math.round(100 - (rank - 1) / Math.max(n - 1, 1) * 100)}%, var(--cool))`;
+
+function render(d) {
+  const n = d.lineup.length, a = d.lineup_average;
+  $("#out").innerHTML = `
+    <div class="card">
+      <div class="meta">${esc(d.pitcher)} (${esc(d.throws === "Left" ? "LHP" : "RHP")}) vs ${esc(d.team || "lineup")} · ${d.pa_per_hitter.toLocaleString()} PA per hitter</div>
+      <div class="kpis" style="margin-top:10px">
+        <div class="kpi"><b>${a.k_pct.toFixed(1)}%</b><span>xK%</span></div>
+        <div class="kpi"><b>${a.bb_pct.toFixed(1)}%</b><span>xBB%</span></div>
+        <div class="kpi"><b>${a.xwoba.toFixed(3).replace(/^0/, "")}</b><span>xwOBA</span></div>
+        <div class="kpi"><b>${(a.runs_per_pa * 100).toFixed(1)}</b><span>runs per 100 PA vs avg</span></div>
+      </div>
+    </div>
+    <div class="card tablewrap"><table>
+      <thead><tr><th class="l">#</th><th class="l">Hitter</th><th class="l">Bats</th><th>Threat</th><th>xK%</th><th>xBB%</th><th>xAVG</th><th>xwOBA</th><th class="l">Best pitch</th><th class="l">Pitch-by-pitch (run value per 100, lower = better for pitcher)</th></tr></thead>
+      <tbody>${d.lineup.map((r, i) => `<tr>
+        <td class="l">${i + 1}</td><td class="l">${esc(r.batter)}</td><td class="l">${esc(r.bats)}</td>
+        <td><span class="threat" style="background:${heat(r.threat_rank, n)}">${r.threat_rank}</span></td>
+        <td>${r.k_pct.toFixed(1)}</td><td>${r.bb_pct.toFixed(1)}</td>
+        <td>${r.avg.toFixed(3).replace(/^0/, "")}</td><td>${r.xwoba.toFixed(3).replace(/^0/, "")}</td>
+        <td class="l"><b>${esc(r.best_pitch || "—")}</b></td>
+        <td class="l meta">${r.by_pitch.filter(p => p.usage_pct >= 5).map(p => `${esc(p.pitch_type)} ${p.rv100 > 0 ? "+" : ""}${p.rv100.toFixed(1)}`).join(" · ")}</td>
+      </tr>`).join("")}</tbody></table></div>
+    <p class="meta">Threat 1 = highest xwOBA against this pitcher. Best pitch = his pitch (5%+ usage) with the lowest simulated run value against this hitter.</p>`;
+}
+
+$("#f").onsubmit = async e => {
+  e.preventDefault();
+  if (!pitcherId) { $("#out").innerHTML = `<div class="card"><p class="err">Pick a pitcher from the list.</p></div>`; return; }
+  $("#go").disabled = true; $("#go").textContent = "Simulating…";
+  try {
+    const r = await fetch(`/matchup?pitcher_id=${encodeURIComponent(pitcherId)}&team=${encodeURIComponent($("#team").value)}`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || r.statusText);
+    render(d);
+  } catch (err) {
+    $("#out").innerHTML = `<div class="card"><p class="err">${esc(err.message)}</p></div>`;
+  } finally { $("#go").disabled = false; $("#go").textContent = "Simulate"; }
+};
+</script>
+</body>
+</html>

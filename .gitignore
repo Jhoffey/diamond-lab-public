@@ -1,0 +1,16 @@
+# Data never goes in git (too big, and it's TrackMan's data)
+data/
+*.db
+*.csv
+*.rds
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# Reports are rebuilt from your data; commit the real ones on purpose:
+#   git add -f reports/outcome_model.md
+reports/

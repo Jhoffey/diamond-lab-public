@@ -1,0 +1,73 @@
+{
+  "source": "D1 RE24 event values, the average of the 2023, 2025 and 2026 seasons fit by the college site (build_player_pages.R, rv_weights in player_pages_<year>.rds; bases rebuilt play by play from TrackMan). Replaces the Triple-A 2024 values used before. Count values are re-estimated from the training data at training time.",
+  "by_season": {
+    "Double": [
+      0.8638,
+      0.9134,
+      0.9024
+    ],
+    "Error": [
+      0.5865,
+      0.5916,
+      0.5942
+    ],
+    "FieldersChoice": [
+      -0.3773,
+      -0.3983,
+      -0.3944
+    ],
+    "HitByPitch": [
+      0.4797,
+      0.4825,
+      0.4845
+    ],
+    "HomeRun": [
+      1.4161,
+      1.4166,
+      1.4216
+    ],
+    "Out": [
+      -0.4158,
+      -0.4227,
+      -0.4164
+    ],
+    "Sacrifice": [
+      -0.2859,
+      -0.3079,
+      -0.3077
+    ],
+    "Single": [
+      0.5987,
+      0.6055,
+      0.6069
+    ],
+    "Strikeout": [
+      -0.4099,
+      -0.4191,
+      -0.4126
+    ],
+    "Triple": [
+      1.1552,
+      1.1281,
+      1.1339
+    ],
+    "Walk": [
+      0.4613,
+      0.4643,
+      0.4657
+    ]
+  },
+  "events": {
+    "Double": 0.8932,
+    "Error": 0.5908,
+    "FieldersChoice": -0.39,
+    "HitByPitch": 0.4822,
+    "HomeRun": 1.4181,
+    "Out": -0.4183,
+    "Sacrifice": -0.3005,
+    "Single": 0.6037,
+    "Strikeout": -0.4139,
+    "Triple": 1.1391,
+    "Walk": 0.4638
+  }
+}
